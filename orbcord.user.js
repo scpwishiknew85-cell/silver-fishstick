@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OrbCord
 // @namespace    https://github.com/tornadopoopy/Orbit
-// @version      1.0.0
+// @version      1.1.0
 // @description  Vencord-style enhancement layer for Orbit — plugins, themes, message logger, custom UI
 // @author       OrbCord
 // @match        https://tornadopoopy.github.io/Orbit/*
@@ -1220,6 +1220,174 @@
   }
 
   // ─────────────────────────────────────────────
+  //  ORBIT SETTINGS SIDEBAR INJECTION
+  //  Watches for Orbit's native settings panel
+  //  and injects "Plugins" under the ORBIT section
+  // ─────────────────────────────────────────────
+
+  const SidebarInjector = {
+    _injected: false,
+    _panelOpen: false,
+
+    init() {
+      // watch for Orbit's settings modal/sidebar to appear
+      const obs = new MutationObserver(() => this._tryInject());
+      obs.observe(document.body, { childList: true, subtree: true });
+      this._tryInject();
+    },
+
+    _tryInject() {
+      if (this._injected) return;
+
+      // find the sidebar — Orbit uses a nav list in its settings panel
+      // targets: items containing "Advanced", "Orbit Bots", "Favorited Messages"
+      const allLinks = [...document.querySelectorAll(
+        'nav a, nav li, [class*="sidebar"] a, [class*="sidebar"] li, ' +
+        '[class*="settings"] a, [class*="settings"] li, ' +
+        '[class*="nav"] a, [class*="nav"] li'
+      )];
+
+      // find "Advanced" to anchor after APP SETTINGS block
+      const advancedEl = allLinks.find(el =>
+        el.textContent.trim() === 'Advanced'
+      );
+      // find "Orbit Bots" to anchor within ORBIT section
+      const orbitBotsEl = allLinks.find(el =>
+        el.textContent.trim() === 'Orbit Bots'
+      );
+      // fallback: "Favorited Messages"
+      const favMsgEl = allLinks.find(el =>
+        el.textContent.trim() === 'Favorited Messages'
+      );
+
+      const anchor = orbitBotsEl || favMsgEl || advancedEl;
+      if (!anchor) return;
+
+      // already injected?
+      if (document.querySelector('[data-orbcord-nav]')) {
+        this._injected = true;
+        return;
+      }
+
+      // --- build the nav items to inject ---
+      const parent = anchor.parentElement;
+      const isListItem = anchor.tagName === 'LI' || anchor.parentElement?.tagName === 'LI';
+
+      // clone Orbit's style from an existing item
+      const refItem = anchor.cloneNode(true);
+
+      // create section label "ORBCORD" if it doesn't exist
+      const label = this._buildLabel(anchor, 'ORBCORD');
+      const pluginsItem  = this._buildNavItem(anchor, 'Plugins',        () => OrbCordUI.openTab('plugins'));
+      const loggerItem   = this._buildNavItem(anchor, 'Message Logger', () => OrbCordUI.openTab('logger'));
+      const themeItem    = this._buildNavItem(anchor, 'Themes',         () => OrbCordUI.openTab('theme'));
+
+      // inject before anchor (Orbit Bots or Favorited Messages), or after Advanced
+      const insertBefore = orbitBotsEl || favMsgEl;
+      if (insertBefore) {
+        parent.insertBefore(label,       insertBefore);
+        parent.insertBefore(pluginsItem, insertBefore);
+        parent.insertBefore(loggerItem,  insertBefore);
+        parent.insertBefore(themeItem,   insertBefore);
+      } else {
+        // insert after Advanced
+        const after = advancedEl.nextSibling;
+        parent.insertBefore(themeItem,   after);
+        parent.insertBefore(loggerItem,  after);
+        parent.insertBefore(pluginsItem, after);
+        parent.insertBefore(label,       after);
+      }
+
+      this._injected = true;
+      console.log('[OrbCord] Injected into Orbit settings sidebar');
+
+      // re-inject if nav re-renders (SPA navigation)
+      setTimeout(() => { this._injected = false; }, 2000);
+    },
+
+    _buildLabel(ref, text) {
+      // find existing section label (e.g. "ORBIT", "APP SETTINGS") to clone its style
+      const existingLabel = document.querySelector(
+        '[class*="section"], [class*="category"], [class*="label"], ' +
+        '[class*="header"][class*="nav"], [class*="group-label"]'
+      );
+      const el = existingLabel ? existingLabel.cloneNode(true) : document.createElement('div');
+      el.textContent = text;
+      el.dataset.orbcordNav = 'label';
+      el.style.cssText += `
+        font-size: 10px !important;
+        font-weight: 700 !important;
+        letter-spacing: 0.08em !important;
+        text-transform: uppercase !important;
+        color: var(--orb-accent2, #9b8ff8) !important;
+        padding: 16px 10px 4px !important;
+        pointer-events: none !important;
+      `;
+      return el;
+    },
+
+    _buildNavItem(ref, text, onClick) {
+      const el = ref.cloneNode(true);
+      el.textContent = text;
+      el.dataset.orbcordNav = text.replace(/\s+/g, '-').toLowerCase();
+      el.removeAttribute('href');
+      el.style.cssText += `cursor: pointer !important;`;
+
+      // strip any active class from the clone
+      el.classList.remove(...[...el.classList].filter(c =>
+        c.includes('active') || c.includes('selected') || c.includes('current')
+      ));
+
+      el.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        // highlight active
+        document.querySelectorAll('[data-orbcord-nav]').forEach(n => {
+          n.style.color = '';
+          n.style.background = '';
+        });
+        el.style.color = 'var(--orb-accent2, #9b8ff8)';
+        el.style.background = 'rgba(123,104,238,0.1)';
+        onClick();
+      });
+
+      return el;
+    },
+  };
+
+  // ─────────────────────────────────────────────
+  //  ORBCORD UI — floating panel (opens on nav click)
+  // ─────────────────────────────────────────────
+
+  const OrbCordUI = {
+    _mounted: false,
+    _activeTab: 'plugins',
+
+    openTab(tab) {
+      if (!this._mounted) this._mount();
+      this._activeTab = tab;
+      UI.activeTab = tab;
+      UI.open();
+      UI.switchTab(tab);
+    },
+
+    _mount() {
+      UI.mount();
+      this._mounted = true;
+      // hide FAB since we're native in the sidebar now
+      const fab = document.getElementById('orbcord-fab');
+      if (fab) fab.style.display = 'none';
+    },
+  };
+
+  // keep FAB as backup if sidebar never injects
+  const _origMount = UI.mount.bind(UI);
+  UI.mount = function () {
+    _origMount();
+    // FAB stays visible until sidebar injects
+  };
+
+  // ─────────────────────────────────────────────
   //  BOOT
   // ─────────────────────────────────────────────
 
@@ -1230,5 +1398,12 @@
   }
 
   window.__OrbCord = OrbCord;
+
+  // boot sidebar injector separately — it watches for settings to open
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => SidebarInjector.init());
+  } else {
+    SidebarInjector.init();
+  }
 
 })();
