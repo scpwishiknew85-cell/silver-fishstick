@@ -89,6 +89,9 @@
   window.__OrbCord = OrbCord;
 
   GM_addStyle(`
+    .orc-settings-tab{display:block;width:100%;text-align:left;padding:8px 12px;margin:2px 0;border:0;border-radius:5px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+    .orc-settings-tab:hover,.orc-settings-tab.on{background:var(--hov,rgba(128,128,128,.18));color:var(--tx,inherit)}
+    .orc-settings-content{display:block;min-width:0}
     .orc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
     .orc-card{background:var(--bg2);border:1px solid var(--ln);border-radius:8px;padding:13px;display:flex;align-items:center;justify-content:space-between;gap:12px}
     .orc-card.on{border-color:var(--acc)}
@@ -306,7 +309,10 @@
   }
   function renderPage(tab=activeTab) {
     activeTab=tab;
-    const section=document.querySelector('.set section');
+    const host=document.querySelector('.set');
+    if(!host)return;
+    const sections=[...host.querySelectorAll('section')];
+    const section=sections.find(x=>x.classList.contains('orc-settings-content')) || sections[0];
     if(!section)return;
     section.innerHTML=pageHTML(tab);
     section.querySelectorAll('[data-plugin]').forEach(button=>button.addEventListener('click',()=>{
@@ -336,44 +342,84 @@
   }
 
   let originalSettings;
-  function installSettings() {
-    if(typeof window.settings!=='function'||window.settings.__orbcord)return false;
-    originalSettings=window.settings;
-    function patchedSettings(tab='acc') {
-      if(tabs.includes(tab)) {
-        originalSettings.call(this,'adv');
-        setTimeout(()=>{
-          const nav=document.querySelector('.set nav'),section=document.querySelector('.set section');
-          if(!nav||!section)return;
-          if(!nav.querySelector('[data-orbcord-section]')) {
-            const label=document.createElement('div');label.className='sc';label.dataset.orbcordSection='1';label.textContent='OrbCord';nav.appendChild(label);
-            for(const [id,name] of [['plugins','Plugins'],['logger','Message Logger'],['themes','Themes'],['about','About']]) {
-              const item=document.createElement('div');item.dataset.orbcordTab=id;item.textContent=name;
-              item.addEventListener('click',()=>{nav.querySelectorAll('[data-orbcord-tab]').forEach(x=>x.classList.toggle('on',x===item));renderPage(id)});
-              nav.appendChild(item);
-            }
-          }
-          nav.querySelectorAll('[data-orbcord-tab]').forEach(x=>x.classList.toggle('on',x.dataset.orbcordTab===tab));
-          renderPage(tab);
-        },0);
-        return;
-      }
-      const result=originalSettings.apply(this,arguments);
-      setTimeout(()=>{
-        const nav=document.querySelector('.set nav');
-        if(!nav||nav.querySelector('[data-orbcord-section]'))return;
-        const label=document.createElement('div');label.className='sc';label.dataset.orbcordSection='1';label.textContent='OrbCord';nav.appendChild(label);
-        for(const [id,name] of [['plugins','Plugins'],['logger','Message Logger'],['themes','Themes'],['about','About']]) {
-          const item=document.createElement('div');item.dataset.orbcordTab=id;item.textContent=name;
-          item.addEventListener('click',()=>{nav.querySelectorAll('[data-orbcord-tab]').forEach(x=>x.classList.toggle('on',x===item));renderPage(id)});
-          nav.appendChild(item);
-        }
-      },0);
-      return result;
+  let settingsObserver;
+  let settingsHookInstalled = false;
+
+  function ensureSettingsUI() {
+    const host = document.querySelector('.set');
+    if (!host) return false;
+
+    let nav = host.querySelector('nav, [role="tablist"], .set-nav, .nav');
+    if (!nav) {
+      nav = document.createElement('nav');
+      nav.className = 'orc-settings-nav';
+      host.insertBefore(nav, host.firstChild);
     }
-    patchedSettings.__orbcord=true;
-    window.settings=patchedSettings;
+
+    let section = host.querySelector('section');
+    if (!section) {
+      section = document.createElement('section');
+      section.className = 'orc-settings-content';
+      host.appendChild(section);
+    }
+
+    let label = nav.querySelector('[data-orbcord-section]');
+    if (!label) {
+      label = document.createElement('div');
+      label.className = 'sc';
+      label.dataset.orbcordSection = '1';
+      label.textContent = 'OrbCord';
+      nav.appendChild(label);
+    }
+
+    for (const [id, name] of [['plugins','Plugins'],['logger','Message Logger'],['themes','Themes'],['about','About']]) {
+      let item = nav.querySelector(`[data-orbcord-tab="${id}"]`);
+      if (!item) {
+        item = document.createElement('button');
+        item.type = 'button';
+        item.dataset.orbcordTab = id;
+        item.textContent = name;
+        item.className = 'orc-settings-tab';
+        item.addEventListener('click', event => {
+          event.preventDefault();
+          event.stopPropagation();
+          nav.querySelectorAll('[data-orbcord-tab]').forEach(x => x.classList.toggle('on', x === item));
+          section.hidden = false;
+          const nativeSections = [...host.querySelectorAll('section')].filter(x => x !== section);
+          nativeSections.forEach(x => x.hidden = true);
+          renderPage(id);
+        });
+        nav.appendChild(item);
+      }
+    }
+
+    if (!host.dataset.orbcordNativeNavHook) {
+      host.dataset.orbcordNativeNavHook = '1';
+      nav.addEventListener('click', event => {
+        if (event.target.closest('[data-orbcord-tab]')) return;
+        section.hidden = true;
+        host.querySelectorAll('section').forEach(x => { if (x !== section) x.hidden = false; });
+        nav.querySelectorAll('[data-orbcord-tab]').forEach(x => x.classList.remove('on'));
+      });
+    }
     return true;
+  }
+
+  function installSettings() {
+    if (typeof window.settings === 'function' && !window.settings.__orbcord && !settingsHookInstalled) {
+      originalSettings = window.settings;
+      function patchedSettings() {
+        const result = originalSettings.apply(this, arguments);
+        setTimeout(ensureSettingsUI, 0);
+        setTimeout(ensureSettingsUI, 100);
+        setTimeout(ensureSettingsUI, 400);
+        return result;
+      }
+      patchedSettings.__orbcord = true;
+      window.settings = patchedSettings;
+      settingsHookInstalled = true;
+    }
+    return ensureSettingsUI();
   }
 
   async function boot() {
@@ -386,8 +432,12 @@
     if(theme!=='default')applyTheme(theme);
     const css=get('customCSS','');if(css)applyCSS(css);
     installSettings();
-    const retry=setInterval(()=>{if(installSettings())clearInterval(retry)},500);
-    setTimeout(()=>clearInterval(retry),15000);
+    if (!settingsObserver) {
+      settingsObserver = new MutationObserver(() => installSettings());
+      settingsObserver.observe(document.documentElement, {childList:true, subtree:true});
+    }
+    const retry=setInterval(()=>installSettings(),500);
+    setTimeout(()=>clearInterval(retry),30000);
     startLogger();
     const attachRetry=setInterval(()=>{
       if(!OrbCord.observer)startLogger();
