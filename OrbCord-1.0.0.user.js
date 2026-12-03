@@ -4,6 +4,7 @@
 // @version      1.0.0
 // @description  Client-side Orbit enhancements
 // @author       OrbCord
+// @match        https://tornadopoopy.github.io/*
 // @match        https://tornadopoopy.github.io/Orbit/*
 // @match        http://localhost:*/*
 // @grant        GM_setValue
