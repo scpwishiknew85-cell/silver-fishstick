@@ -349,83 +349,47 @@
   function ensureSettingsUI() {
     const host = document.querySelector('.set');
     if (!host) return false;
+    const nav = host.querySelector('nav');
+    const section = host.querySelector('section');
+    if (!nav || !section) return false;
 
-    let nav = host.querySelector('nav, [role="tablist"], .set-nav, .nav');
-    if (!nav) {
-      nav = document.createElement('nav');
-      nav.className = 'orc-settings-nav';
-      host.insertBefore(nav, host.firstChild);
-    }
-
-    let section = host.querySelector('section');
-    if (!section) {
-      section = document.createElement('section');
-      section.className = 'orc-settings-content';
-      host.appendChild(section);
-    }
-
-    let label = nav.querySelector('[data-orbcord-section]');
-    if (!label) {
-      label = document.createElement('div');
-      label.className = 'sc';
-      label.dataset.orbcordSection = '1';
-      label.textContent = 'OrbCord';
-      nav.appendChild(label);
+    // Orbit's settings sidebar is a plain <nav> containing clickable <div>s.
+    // Match that structure rather than creating a second navigation system.
+    let heading = nav.querySelector('[data-orbcord-section]');
+    if (!heading) {
+      heading = document.createElement('div');
+      heading.className = 'sc';
+      heading.dataset.orbcordSection = '1';
+      heading.textContent = 'ORBCORD';
+      nav.appendChild(heading);
     }
 
     for (const [id, name] of [['plugins','Plugins'],['logger','Message Logger'],['themes','Themes'],['about','About']]) {
       let item = nav.querySelector(`[data-orbcord-tab="${id}"]`);
       if (!item) {
-        item = document.createElement('button');
-        item.type = 'button';
+        item = document.createElement('div');
         item.dataset.orbcordTab = id;
         item.textContent = name;
-        item.className = 'orc-settings-tab';
+        item.style.cursor = 'pointer';
         item.addEventListener('click', event => {
           event.preventDefault();
           event.stopPropagation();
-          nav.querySelectorAll('[data-orbcord-tab]').forEach(x => x.classList.toggle('on', x === item));
-          section.hidden = false;
-          const nativeSections = [...host.querySelectorAll('section')].filter(x => x !== section);
-          nativeSections.forEach(x => x.hidden = true);
+          nav.querySelectorAll('[data-orbcord-tab]').forEach(el => el.classList.toggle('on', el === item));
           renderPage(id);
         });
         nav.appendChild(item);
       }
     }
-
-    if (!host.dataset.orbcordNativeNavHook) {
-      host.dataset.orbcordNativeNavHook = '1';
-      nav.addEventListener('click', event => {
-        if (event.target.closest('[data-orbcord-tab]')) return;
-        section.hidden = true;
-        host.querySelectorAll('section').forEach(x => { if (x !== section) x.hidden = false; });
-        nav.querySelectorAll('[data-orbcord-tab]').forEach(x => x.classList.remove('on'));
-      });
-    }
     return true;
   }
 
   function installSettings() {
-    if (typeof window.settings === 'function' && !window.settings.__orbcord && !settingsHookInstalled) {
-      originalSettings = window.settings;
-      function patchedSettings() {
-        const result = originalSettings.apply(this, arguments);
-        setTimeout(ensureSettingsUI, 0);
-        setTimeout(ensureSettingsUI, 100);
-        setTimeout(ensureSettingsUI, 400);
-        return result;
-      }
-      patchedSettings.__orbcord = true;
-      window.settings = patchedSettings;
-      settingsHookInstalled = true;
-    }
     return ensureSettingsUI();
   }
 
   async function boot() {
     try {
-      await waitFor(()=>typeof window.settings==='function' && document.querySelector('#app'));
+      await waitFor(()=>document.querySelector('#app'));
     } catch(error) {
       console.warn('[OrbCord]',error.message);
     }
